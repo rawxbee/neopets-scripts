@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Repeat Pet Care Buttons
 // @author       rawbeee
-// @version      1.0.1
+// @version      1.0.2
 // @description  Adds a 'Play Again' or 'Groom Again' button that reuses an item when grooming or playing with a pet
 // @match        *://*.neopets.com/home/*
 // @icon         https://images.neopets.com/themes/h5/altadorcup/images/settings-icon.png
@@ -57,7 +57,7 @@
         if (containerVisible) {
             const actionType = backButton.getAttribute('data-back');
 
-            if (!existingButton && targetDiv && targetDiv.innerHTML.trim() === '') {
+            if (!existingButton && targetDiv) {
                 let newButton = null;
 
                 if (actionType === 'petCareLinkPlay') newButton = createActionButton('Play Again', 'play');
