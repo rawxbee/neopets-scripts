@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Album Overview
 // @author       rawbeee
-// @version      1.1.0
+// @version      1.2.0
 // @description  Revamps the stamp Overview page
 // @match        *://www.neopets.com/stamps.phtml?type=progress
 // @icon         https://images.neopets.com/themes/h5/altadorcup/images/settings-icon.png
@@ -12,7 +12,7 @@
           Revamps the Overview page (https://www.neopets.com/stamps.phtml?type=progress) to better
           display progress for each album, including how many stamps are currently available and
           whether an avatar is tied to the album. No need to update for new stamp releases.
-          Albums can be shown as a grid or as a list.
+          Albums can be shown as a grid or as a list, filtered, and sorted.
       =============================================================================================
       Other scripts:
           https://github.com/rawxbee/neopets-scripts
@@ -29,7 +29,7 @@
     const PLACEHOLDER_AVATAR = "https://images.neopets.com/neggfest/2018/hub/icons/question.png";
 
     const SETTINGS_KEY = "neopets_album_overview_settings";
-    const DEFAULT_SETTINGS = { 'progress-view': 'number', 'layout-view': 'grid', 'progress-filter': 'all', 'avatar-filter': 'all' };
+    const DEFAULT_SETTINGS = { 'progress-view': 'number', 'layout-view': 'grid', 'progress-filter': 'all', 'avatar-filter': 'all', 'sort-by': 'release', 'sort-dir': 'default' };
     const LEGACY_SETTING_KEYS = { progress: 'progress-view', view: 'layout-view', filter: 'progress-filter', avatar: 'avatar-filter' };
 
     const DATA_URL = "https://gist.githubusercontent.com/rawxbee/406b49844f6664acbd4f1a0af87546d3/raw";
@@ -131,7 +131,7 @@
     function renderGridCard(cardData) {
         return `
 <a href="https://www.neopets.com/stamps.phtml?type=album&page_id=${cardData.key}"
-   id="album-${cardData.key}" data-complete="${cardData.complete ? 1 : 0}" data-avatar="${cardData.hasAvatar ? 1 : 0}"
+   id="album-${cardData.key}" data-complete="${cardData.complete ? 1 : 0}" data-avatar="${cardData.hasAvatar ? 1 : 0}" data-empty="${cardData.empty ? 1 : 0}"
    style="text-decoration: none; color: inherit; display: inline-block;">
 
   <div class="albumCard" style="--glow: ${cardData.glowColor}; display: grid; grid-template-rows: 0fr; align-content: space-between; justify-content: center;
@@ -170,7 +170,7 @@
     function renderListRow(cardData) {
         return `
 <a href="https://www.neopets.com/stamps.phtml?type=album&page_id=${cardData.key}"
-   id="album-list-${cardData.key}" data-complete="${cardData.complete ? 1 : 0}" data-avatar="${cardData.hasAvatar ? 1 : 0}"
+   id="album-list-${cardData.key}" data-complete="${cardData.complete ? 1 : 0}" data-avatar="${cardData.hasAvatar ? 1 : 0}" data-empty="${cardData.empty ? 1 : 0}"
    style="text-decoration: none; color: inherit; display: block;">
 
   <div class="albumRow" style="--glow: ${cardData.glowColor}; display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%;
@@ -226,6 +226,12 @@
   }
   .album-hidden {
     display: none !important;
+  }
+  .sort-arrow {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
   }
   .albumCard, .albumRow {
     transition: all 0.3s;
@@ -293,34 +299,36 @@
                     }
 
                     let total = albumDetails[key].total;
-                    let avatar = (total < 25) ? PLACEHOLDER_AVATAR : albumDetails[key].avatar;
+                    let effectiveTotal = Math.max(total, collected);
+                    let avatar = (effectiveTotal < 25) ? PLACEHOLDER_AVATAR : (albumDetails[key].avatar || PLACEHOLDER_AVATAR);
                     let avatarOpacity = (avatar === PLACEHOLDER_AVATAR) ? 0.5 : 1;
-                    trueTotal += total;
+                    trueTotal += effectiveTotal;
 
-                    let hasAvatar = (avatar !== PLACEHOLDER_AVATAR) && total == 25;
-                    let isComplete = (total > 0 && collected >= total);
+                    let albumComplete = (effectiveTotal > 0 && collected >= total);
+
+                    let hasAvatar = (effectiveTotal === 25);
 
                     if (hasAvatar) {
                         avatarsPossible++;
-                        if (isComplete) {
+                        if (albumComplete) {
                             avatarsEarned++;
                         }
                     }
 
-                    let countText = `${collected}/${total}`;
-                    let true_pct = total > 0 ? Math.floor((collected / total) * 100) : 0;
+                    let countText = `${collected}/${effectiveTotal}`;
+                    let true_pct = effectiveTotal > 0 ? Math.floor((collected / effectiveTotal) * 100) : 0;
                     let pctText = `${true_pct}%`;
 
                     let bgColor = 'url(\'https://images.neopets.com/quests/images/bg-stars-pattern.png\'), linear-gradient(#B7B7B7 0%, #e5e5e5 50%, #b7b7b7 100%)';
                     let filter = 'grayscale(1)';
-                    let missing = Math.floor((total / 25) * 100) || 0;
+                    let missing = Math.floor((effectiveTotal / 25) * 100) || 0;
                     let barColor = tierColor(true_pct);
                     let glowColor = barColor;
                     let borderColor = '#929292';
                     let barBorderColor = '#929292';
                     let barMissing = '#FEFEFE';
 
-                    if (true_pct >= 100 && percentage == 100) {
+                    if (albumComplete && effectiveTotal >= 25) {
                         barColor = 'transparent';
                         glowColor = '#FFBF00';
                         filter = 'none';
@@ -332,18 +340,20 @@
                         barMissing = 'transparent';
                     }
 
-                    let albumComplete = (true_pct >= 100 && percentage == 100);
-
                     let cardData = {
                         key, album, avatar, percentage, missing,
                         countText, pctText, filter, avatarOpacity, hasAvatar,
                         bgColor, barColor, glowColor, borderColor, barBorderColor, barMissing,
-                        complete: albumComplete
+                        complete: albumComplete, empty: effectiveTotal === 0
                     };
 
                     allStampDivs += renderGridCard(cardData);
                     allListRows += renderListRow(cardData);
-                    albumStats.push({ collected, total, complete: albumComplete, hasAvatar });
+                    albumStats.push({
+                        key, id: Number(key), album,
+                        ratio: effectiveTotal > 0 ? collected / effectiveTotal : 0,
+                        collected, total: effectiveTotal, complete: albumComplete, hasAvatar, empty: effectiveTotal === 0
+                    });
                 }
 
                 let medtext = [...document.querySelectorAll('p')].filter(p => p.textContent.includes('You have a total of'));
@@ -376,6 +386,7 @@
 
                 let switchStyle = 'display: inline-flex; align-items: stretch; height: 30px; box-sizing: border-box; border: 3px solid #929292; border-radius: 15px; overflow: hidden; min-height: 30px; max-height: 30px; cursor: pointer; user-select: none; font-size: 12pt; font-weight: bold;';
                 let textPad = 'padding: 0 20px;';
+                let sortPad = 'padding: 0 10px;';
                 let optStyle = 'display: flex; align-items: center; justify-content: center; line-height: 1; padding: 0 14px; min-width: 22px; flex: 1; white-space: nowrap;';
 
                 let finalDiv = document.createElement("div");
@@ -384,13 +395,20 @@
         <div style="display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; width: 628px; margin: 0 auto 8px auto;">
           <div class="roboto-text" style="font-size: 14pt; font-weight: bold;">Overview of Collection</div>
           <div style="display: grid; grid-template-columns: repeat(2, 309px); grid-auto-rows: 30px; gap: 8px 10px; justify-content: center; margin-top: 5px;">
-            <div class="roboto-text" id="layout-view-switch" style="${switchStyle}">
-              <div id="layout-view-option-grid" title="Grid view" style="${optStyle}">${ICON_GRID}</div>
-              <div id="layout-view-option-list" title="List view" style="${optStyle}">${ICON_LIST}</div>
+            <div style="display: flex; gap: 10px;">
+              <div class="roboto-text" id="layout-view-switch" style="${switchStyle} flex: 1;">
+                <div id="layout-view-option-grid" title="Grid view" style="${optStyle}">${ICON_GRID}</div>
+                <div id="layout-view-option-list" title="List view" style="${optStyle}">${ICON_LIST}</div>
+              </div>
+              <div class="roboto-text" id="progress-view-switch" style="${switchStyle} flex: 1;">
+                <div id="progress-view-option-number" title="Show raw numbers" style="${optStyle}">${ICON_HASH}</div>
+                <div id="progress-view-option-percent" title="Show percentages" style="${optStyle}">${ICON_PERCENT}</div>
+              </div>
             </div>
-            <div class="roboto-text" id="progress-view-switch" style="${switchStyle}">
-              <div id="progress-view-option-number" title="Show raw numbers" style="${optStyle}">${ICON_HASH}</div>
-              <div id="progress-view-option-percent" title="Show percentages" style="${optStyle}">${ICON_PERCENT}</div>
+            <div class="roboto-text" id="sort-switch" style="${switchStyle}">
+              <div id="sort-option-release" title="Sort by release order (click again to reverse)" style="${optStyle} ${sortPad} position: relative;"><span>Release</span><span class="sort-arrow"></span></div>
+              <div id="sort-option-alpha" title="Sort alphabetically (click again to reverse)" style="${optStyle} ${sortPad} position: relative;"><span>A-Z</span><span class="sort-arrow"></span></div>
+              <div id="sort-option-progress" title="Sort by progress (click again to reverse)" style="${optStyle} ${sortPad} position: relative;"><span>Progress</span><span class="sort-arrow"></span></div>
             </div>
             <div class="roboto-text" id="progress-filter-switch" style="${switchStyle}">
               <div id="progress-filter-option-all" title="Show all albums" style="${optStyle} ${textPad}">All</div>
@@ -515,8 +533,9 @@
                     });
                 }
 
-                function isHidden(complete, hasAv, progressFilter, avatarFilter) {
-                    return (progressFilter === 'incomplete' && complete) || (progressFilter === 'complete' && !complete)
+                function isHidden(complete, hasAv, empty, progressFilter, avatarFilter) {
+                    return (progressFilter !== 'all' && empty)
+                        || (progressFilter === 'incomplete' && complete) || (progressFilter === 'complete' && !complete)
                         || (avatarFilter === 'yes' && !hasAv) || (avatarFilter === 'no' && hasAv);
                 }
 
@@ -524,7 +543,7 @@
                     let shownCollected = 0;
                     let shownTotal = 0;
                     albumStats.forEach(a => {
-                        if (isHidden(a.complete, a.hasAvatar, progressFilter, avatarFilter)) return;
+                        if (isHidden(a.complete, a.hasAvatar, a.empty, progressFilter, avatarFilter)) return;
                         shownCollected += a.collected;
                         shownTotal += a.total;
                     });
@@ -544,36 +563,24 @@
                     applyProgressView(getSetting('progress-view'));
                 }
 
-                const BLOCKED_TITLE = 'Complete albums always have an avatar';
-
-                function isBlockedOption(kind, mode) {
-                    if (kind === 'progress') return false;
-                    return mode !== 'yes' && getSetting('progress-filter') === 'complete';
-                }
-
                 function applyFilters() {
                     let progressFilter = getSetting('progress-filter');
-                    let avatarFilter = (progressFilter === 'complete') ? 'yes' : getSetting('avatar-filter');
+                    let avatarFilter = getSetting('avatar-filter');
 
                     document.querySelectorAll('[data-complete]').forEach(el => {
                         let complete = el.dataset.complete === '1';
                         let hasAv = el.dataset.avatar === '1';
-                        el.classList.toggle('album-hidden', isHidden(complete, hasAv, progressFilter, avatarFilter));
+                        let empty = el.dataset.empty === '1';
+                        el.classList.toggle('album-hidden', isHidden(complete, hasAv, empty, progressFilter, avatarFilter));
                     });
 
                     updateOverallProgress(progressFilter, avatarFilter);
 
-                    [['progress', 'progress-filter-option-', ['all', 'incomplete', 'complete'], progressFilter],
-                     ['avatar', 'avatar-filter-option-', ['all', 'yes', 'no'], avatarFilter]].forEach(([kind, prefix, modes, current]) => {
+                    [['progress-filter-option-', ['all', 'incomplete', 'complete'], progressFilter],
+                     ['avatar-filter-option-', ['all', 'yes', 'no'], avatarFilter]].forEach(([prefix, modes, current]) => {
                         modes.forEach(m => {
                             let opt = document.getElementById(prefix + m);
-                            if (!opt) return;
-                            if (!opt.dataset.title) opt.dataset.title = opt.title;
-                            let blocked = isBlockedOption(kind, m);
-                            opt.style.background = (m === current) ? '#b8b8b8' : 'transparent';
-                            opt.style.opacity = blocked ? '0.4' : '1';
-                            opt.style.cursor = blocked ? 'not-allowed' : 'pointer';
-                            opt.title = blocked ? BLOCKED_TITLE : opt.dataset.title;
+                            if (opt) opt.style.background = (m === current) ? '#b8b8b8' : 'transparent';
                         });
                     });
                 }
@@ -582,7 +589,6 @@
                     let opt = document.getElementById(`progress-filter-option-${m}`);
                     if (opt) {
                         opt.addEventListener('click', () => {
-                            if (isBlockedOption('progress', m)) return;
                             setSetting('progress-filter', m);
                             applyFilters();
                         });
@@ -593,15 +599,63 @@
                     let opt = document.getElementById(`avatar-filter-option-${m}`);
                     if (opt) {
                         opt.addEventListener('click', () => {
-                            if (isBlockedOption('avatar', m)) return;
                             setSetting('avatar-filter', m);
                             applyFilters();
                         });
                     }
                 });
 
+                const SORT_LABELS = { release: 'Release', alpha: 'A-Z', progress: 'Progress' };
+
+                function applySort() {
+                    let by = SORT_LABELS[getSetting('sort-by')] ? getSetting('sort-by') : 'release';
+                    let reversed = getSetting('sort-dir') === 'reversed';
+                    let byRelease = (a, b) => a.id - b.id;
+                    let comparators = {
+                        release: byRelease,
+                        alpha: (a, b) => a.album.localeCompare(b.album, undefined, { sensitivity: 'base', numeric: true }) || byRelease(a, b),
+                        progress: (a, b) => (b.ratio - a.ratio) || (b.total - a.total) || byRelease(a, b)
+                    };
+                    let sorted = [...albumStats].sort(comparators[by]);
+                    if (reversed) sorted.reverse();
+
+                    let gridEl = document.getElementById('stamps');
+                    let listEl = document.getElementById('stamps-list');
+                    sorted.forEach(a => {
+                        let gridItem = document.getElementById(`album-${a.key}`);
+                        if (gridItem && gridEl) gridEl.appendChild(gridItem);
+                        let listItem = document.getElementById(`album-list-${a.key}`);
+                        if (listItem && listEl) listEl.appendChild(listItem);
+                    });
+
+                    Object.keys(SORT_LABELS).forEach(m => {
+                        let opt = document.getElementById(`sort-option-${m}`);
+                        if (!opt) return;
+                        let active = (m === by);
+                        let arrowEl = opt.querySelector('.sort-arrow');
+                        if (arrowEl) arrowEl.textContent = active ? (reversed ? '\u2191' : '\u2193') : '';
+                        opt.style.background = active ? '#b8b8b8' : 'transparent';
+                    });
+                }
+
+                Object.keys(SORT_LABELS).forEach(m => {
+                    let opt = document.getElementById(`sort-option-${m}`);
+                    if (opt) {
+                        opt.addEventListener('click', () => {
+                            if (getSetting('sort-by') === m) {
+                                setSetting('sort-dir', getSetting('sort-dir') === 'reversed' ? 'default' : 'reversed');
+                            } else {
+                                setSetting('sort-by', m);
+                                setSetting('sort-dir', 'default');
+                            }
+                            applySort();
+                        });
+                    }
+                });
+
                 applyProgressView(getSetting('progress-view'));
                 applyLayoutView(getSetting('layout-view'));
+                applySort();
                 applyFilters();
             })
             .catch(error => {
