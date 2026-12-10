@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Album Overview
 // @author       rawbeee
-// @version      1.2.0
+// @version      1.2.1
 // @description  Revamps the stamp Overview page
 // @match        *://www.neopets.com/stamps.phtml?type=progress
 // @icon         https://images.neopets.com/themes/h5/altadorcup/images/settings-icon.png
@@ -21,7 +21,10 @@
       =============================================================================================
       Questions/Issues:
           https://www.neopets.com/neomessages.phtml?type=send&recipient=rawbeee
-      =============================================================================================  */
+      =============================================================================================
+      Thanks:
+          https://itemdb.com.br/ - The gist is kept up-to-date using data sourced from itemdb.
+      =============================================================================================*/
 
 (function () {
     'use strict';
@@ -48,6 +51,7 @@
     const ICON_LIST = '<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><rect x="1" y="2" width="16" height="3.5" rx="1.5"/><rect x="1" y="7.25" width="16" height="3.5" rx="1.5"/><rect x="1" y="12.5" width="16" height="3.5" rx="1.5"/></svg>';
     const ICON_HASH = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 2L5 16M13 2l-1.5 14M2.5 6.5h13.5M2 11.5h13.5"/></svg>';
     const ICON_PERCENT = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="5" r="2.5"/><circle cx="13" cy="13" r="2.5"/><path d="M14 3L4 15"/></svg>';
+    const ICON_REFRESH = '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 9a6.5 6.5 0 1 1-2-4.7"/><path d="M15.5 2.5v3h-3"/></svg>';
     const COMPLETE_GREEN = '#009E25';
     const tierColor = pct => (TIERS.find(([max]) => pct < max) || [0, COMPLETE_GREEN])[1];
 
@@ -250,6 +254,34 @@
   .albumCard:hover img, .albumRow:hover img {
     filter: none !important;
   }
+  #album-refresh-btn {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: 3px solid #929292;
+    border-radius: 50%;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.2s;
+  }
+  #album-refresh-btn:hover {
+    background: #b8b8b8;
+  }
+  #album-refresh-btn svg {
+    display: block;
+  }
+  #album-refresh-btn.spinning svg {
+    animation: album-spin 0.8s linear infinite;
+  }
+  @keyframes album-spin {
+    to { transform: rotate(360deg); }
+  }
 `;
         document.head.appendChild(styleEl);
 
@@ -393,7 +425,10 @@
                 finalDiv.style.cssText = 'width: 628px; margin: 0 auto;';
                 finalDiv.innerHTML = `
         <div style="display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; width: 628px; margin: 0 auto 8px auto;">
-          <div class="roboto-text" style="font-size: 14pt; font-weight: bold;">Overview of Collection</div>
+          <div style="position: relative; display: flex; align-items: center; justify-content: center; width: 100%;">
+            <div class="roboto-text" style="font-size: 14pt; font-weight: bold;">Overview of Collection</div>
+            <div id="album-refresh-btn" title="Refresh album data">${ICON_REFRESH}</div>
+          </div>
           <div style="display: grid; grid-template-columns: repeat(2, 309px); grid-auto-rows: 30px; gap: 8px 10px; justify-content: center; margin-top: 5px;">
             <div style="display: flex; gap: 10px;">
               <div class="roboto-text" id="layout-view-switch" style="${switchStyle} flex: 1;">
@@ -444,11 +479,33 @@
         </div>
         <div id="stamps-list" style="display: none; flex-direction: column; gap: 8px; width: 628px; margin: 13px auto;">
         ${allListRows}
+        </div>
+        <div class="roboto-text" style="text-align: center; width: 628px; margin: 13px auto 0 auto; font-size: 9pt; font-weight: 400; color: #666;">
+          This script fetches data from a gist that is updated once daily using data sourced from <a href="https://itemdb.com.br/" target="_blank">itemdb</a>.<br>As such, stamp counts may not immediately reflect the current totals.
         </div>`;
                 table.replaceWith(finalDiv);
 
                 if (ads === true && stampContent) {
                     stampContent.outerHTML = stampContent.innerHTML;
+                }
+
+                let refreshBtn = document.getElementById('album-refresh-btn');
+                if (refreshBtn) {
+                    refreshBtn.addEventListener('click', async () => {
+                        if (refreshBtn.dataset.busy) return;
+                        refreshBtn.dataset.busy = '1';
+                        refreshBtn.classList.add('spinning');
+                        try {
+                            const response = await fetch(`${DATA_URL}?cb=${Date.now()}`, { cache: 'no-store' });
+                            if (!response.ok) throw new Error('Could not retrieve data');
+                            writeDataCache(await response.json());
+                            window.location.reload();
+                        } catch (e) {
+                            refreshBtn.classList.remove('spinning');
+                            delete refreshBtn.dataset.busy;
+                            refreshBtn.title = 'Refresh failed, try again later';
+                        }
+                    });
                 }
 
                 function setSwitchState(activeEl, inactiveEl) {
